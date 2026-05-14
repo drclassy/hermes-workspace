@@ -25,6 +25,44 @@ function notSupported(): Response {
   )
 }
 
+function normalizeDeliver(input: unknown): string {
+  if (typeof input === 'string') return input.trim() || 'local'
+
+  if (Array.isArray(input)) {
+    const first = input.filter(Boolean)[0]
+    return typeof first === 'string' && first.trim() ? first.trim() : 'local'
+  }
+
+  if (input == null) return 'local'
+
+  return String(input).trim() || 'local'
+}
+
+function normalizeJobMutationBody(body: string): Record<string, unknown> {
+  if (!body) return {}
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(body) as unknown
+  } catch {
+    return {}
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+
+  const record = { ...(parsed as Record<string, unknown>) }
+  if ('deliver' in record || 'delivery' in record || 'channels' in record) {
+    record.deliver = normalizeDeliver(
+      record.deliver ?? record.delivery ?? record.channels,
+    )
+    delete record.delivery
+    delete record.channels
+  }
+  delete record.skills
+  delete record.skillsInput
+
+  return record
+}
+
 export const Route = createFileRoute('/api/claude-jobs/$jobId')({
   server: {
     handlers: {
@@ -72,6 +110,7 @@ export const Route = createFileRoute('/api/claude-jobs/$jobId')({
         const url = new URL(request.url)
         const action = url.searchParams.get('action') || ''
         const body = await request.text()
+        const normalizedBody = !action ? normalizeJobMutationBody(body) : null
 
         if (capabilities.dashboard.available) {
           const dashboardAction = action === 'run' ? 'trigger' : action
@@ -82,7 +121,7 @@ export const Route = createFileRoute('/api/claude-jobs/$jobId')({
           const res = await dashboardFetch(dashboardPath, {
             method,
             headers: body ? { 'Content-Type': 'application/json' } : undefined,
-            body: body || undefined,
+            body: normalizedBody ? JSON.stringify(normalizedBody) : body || undefined,
           })
           return new Response(await res.text(), {
             status: res.status,
@@ -96,7 +135,7 @@ export const Route = createFileRoute('/api/claude-jobs/$jobId')({
         const res = await fetch(target, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: body || undefined,
+          body: normalizedBody ? JSON.stringify(normalizedBody) : body || undefined,
         })
         return new Response(await res.text(), {
           status: res.status,
@@ -113,16 +152,17 @@ export const Route = createFileRoute('/api/claude-jobs/$jobId')({
         if (!capabilities.jobs) return notSupported()
 
         const body = await request.text()
+        const updates = normalizeJobMutationBody(body)
         const res = capabilities.dashboard.available
           ? await dashboardFetch(`/api/cron/jobs/${params.jobId}`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ updates: body ? JSON.parse(body) : {} }),
+              body: JSON.stringify({ updates }),
             })
           : await fetch(`${CLAUDE_API}/api/jobs/${params.jobId}`, {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json', ...authHeaders() },
-              body,
+              body: JSON.stringify(updates),
             })
         return new Response(await res.text(), {
           status: res.status,

@@ -350,8 +350,7 @@ export function JobsScreen() {
         name: string
         schedule: string
         prompt: string
-        deliver?: Array<string>
-        skills?: Array<string>
+        deliver?: string
         repeat?: number
       }
     }) => updateJob(payload.jobId, payload.updates),
@@ -373,8 +372,8 @@ export function JobsScreen() {
     const q = search.toLowerCase()
     return jobs.filter(
       (j) =>
-        j.name?.toLowerCase().includes(q) ||
-        j.prompt?.toLowerCase().includes(q),
+        j.name.toLowerCase().includes(q) ||
+        j.prompt.toLowerCase().includes(q),
     )
   }, [jobsQuery.data, search])
 
@@ -383,8 +382,7 @@ export function JobsScreen() {
       name: string
       schedule: string
       prompt: string
-      deliver?: Array<string>
-      skills?: Array<string>
+      deliver?: string
       repeat?: number
     }) => {
       await createMutation.mutateAsync(input)
@@ -489,7 +487,7 @@ export function JobsScreen() {
                 onPause={(id) => pauseMutation.mutate(id)}
                 onResume={(id) => resumeMutation.mutate(id)}
                 onTrigger={(id) => triggerMutation.mutate(id)}
-                onEdit={(job) => setEditingJob(job)}
+                onEdit={(nextJob) => setEditingJob(nextJob)}
                 onDelete={(id) => {
                   if (confirm(`Delete job "${job.name}"?`)) {
                     deleteMutation.mutate(id)

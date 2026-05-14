@@ -19,7 +19,7 @@ export type ClaudeJob = {
   error?: string | null
   created_at?: string
   updated_at?: string
-  deliver?: Array<string>
+  deliver?: string | Array<string>
   skills?: Array<string>
   repeat?: { times?: number; completed?: number }
   run_count?: number
@@ -162,21 +162,50 @@ function errorMessageFromBody(body: unknown, fallback: string): string {
   return fallback
 }
 
+export function normalizeDeliver(input: unknown): string {
+  if (typeof input === 'string') return input.trim() || 'local'
+
+  if (Array.isArray(input)) {
+    const first = input.filter(Boolean)[0]
+    return typeof first === 'string' && first.trim() ? first.trim() : 'local'
+  }
+
+  if (input == null) return 'local'
+
+  return String(input).trim() || 'local'
+}
+
 type JobMutationInput = {
   schedule: string
   prompt: string
   name?: string
-  deliver?: Array<string>
+  deliver?: string | Array<string> | null
+  delivery?: unknown
+  channels?: unknown
   skills?: Array<string>
+  skillsInput?: string
   repeat?: number
 }
 
-export function buildJobMutationPayload(input: JobMutationInput): JobMutationInput & { input: string } {
+type JobMutationPayload = Omit<
+  JobMutationInput,
+  'deliver' | 'delivery' | 'channels' | 'skills' | 'skillsInput'
+> & {
+  input: string
+  deliver: string
+}
+
+export function buildJobMutationPayload(input: JobMutationInput): JobMutationPayload {
   const prompt = typeof input.prompt === 'string' ? input.prompt : ''
+  const { deliver, delivery, channels: rawChannels, ...rest } = input
+  const payload = { ...rest }
+  delete payload.skills
+  delete payload.skillsInput
   return {
-    ...input,
+    ...payload,
     prompt,
     input: prompt,
+    deliver: normalizeDeliver(deliver ?? delivery ?? rawChannels),
   }
 }
 
@@ -197,10 +226,19 @@ export async function updateJob(
   jobId: string,
   updates: Record<string, unknown>,
 ): Promise<ClaudeJob> {
-  const payload =
+  const payload: Record<string, unknown> =
     typeof updates.prompt === 'string'
       ? { ...updates, input: updates.prompt }
       : updates
+  if ('deliver' in payload || 'delivery' in payload || 'channels' in payload) {
+    payload.deliver = normalizeDeliver(
+      payload.deliver ?? payload.delivery ?? payload.channels,
+    )
+    delete payload.delivery
+    delete payload.channels
+  }
+  delete payload.skills
+  delete payload.skillsInput
   const res = await fetch(`${CLAUDE_API}/${jobId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },

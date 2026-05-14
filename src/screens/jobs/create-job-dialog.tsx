@@ -15,6 +15,7 @@ const SCHEDULE_PRESETS = [
 ] as const
 
 const DELIVERY_OPTIONS = ['local', 'telegram', 'discord'] as const
+type DeliverTarget = (typeof DELIVERY_OPTIONS)[number]
 
 type CreateJobDialogProps = {
   open: boolean
@@ -24,8 +25,7 @@ type CreateJobDialogProps = {
     name: string
     schedule: string
     prompt: string
-    deliver?: Array<string>
-    skills?: Array<string>
+    deliver?: DeliverTarget
     repeat?: number
   }) => void | Promise<void>
 }
@@ -35,8 +35,7 @@ function getInitialState() {
     name: '',
     schedule: 'every 30m',
     prompt: '',
-    skillsInput: '',
-    deliver: ['local'] as Array<string>,
+    deliver: 'local' as DeliverTarget,
     repeatMode: 'unlimited' as 'unlimited' | 'limited',
     repeatCount: '1',
   }
@@ -72,33 +71,22 @@ export function CreateJobDialog({
     }
   }, [open, onOpenChange])
 
-  function toggleDelivery(target: string) {
-    setForm((current) => {
-      const nextDeliver = current.deliver.includes(target)
-        ? current.deliver.filter((item) => item !== target)
-        : [...current.deliver, target]
-
-      return {
-        ...current,
-        deliver: nextDeliver,
-      }
-    })
+  function selectDelivery(target: DeliverTarget) {
+    if (target !== 'local') return
+    setForm((current) => ({
+      ...current,
+      deliver: target,
+    }))
   }
 
   function handleFormSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    const skills = form.skillsInput
-      .split(',')
-      .map((skill) => skill.trim())
-      .filter(Boolean)
-
     void onSubmit({
       name: form.name.trim(),
       schedule: form.schedule.trim(),
       prompt: form.prompt.trim(),
-      deliver: form.deliver.length > 0 ? form.deliver : undefined,
-      skills: skills.length > 0 ? Array.from(new Set(skills)) : undefined,
+      deliver: form.deliver,
       repeat:
         form.repeatMode === 'limited'
           ? Math.max(1, Number.parseInt(form.repeatCount, 10) || 1)
@@ -289,15 +277,10 @@ export function CreateJobDialog({
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Skills</label>
                   <input
-                    value={form.skillsInput}
-                    onChange={(event) =>
-                      setForm((current) => ({
-                        ...current,
-                        skillsInput: event.target.value,
-                      }))
-                    }
-                    placeholder="research, writing, synthesis"
-                    className="w-full rounded-xl border px-3 py-2.5 text-sm focus:outline-none focus:ring-1"
+                    value=""
+                    disabled
+                    placeholder="Add skill instructions inside the prompt"
+                    className="w-full cursor-not-allowed rounded-xl border px-3 py-2.5 text-sm opacity-70 focus:outline-none focus:ring-1"
                     style={{
                       background: 'var(--theme-input)',
                       borderColor: 'var(--theme-border)',
@@ -308,7 +291,8 @@ export function CreateJobDialog({
                     className="text-xs"
                     style={{ color: 'var(--theme-muted)' }}
                   >
-                    Comma-separated for now.
+                    Skills routing is not active for scheduled jobs yet. Add
+                    skill instructions inside the prompt for now.
                   </p>
                 </div>
 
@@ -316,20 +300,20 @@ export function CreateJobDialog({
                   <label className="text-sm font-medium">Deliver to</label>
                   <div className="flex flex-wrap gap-2">
                     {DELIVERY_OPTIONS.map((option) => {
-                      const isActive = form.deliver.includes(option)
-                      const needsGateway =
-                        option === 'telegram' || option === 'discord'
+                      const isActive = form.deliver === option
+                      const unavailable = option !== 'local'
                       return (
                         <button
                           key={option}
                           type="button"
-                          onClick={() => toggleDelivery(option)}
+                          onClick={() => selectDelivery(option)}
+                          disabled={unavailable}
                           title={
-                            needsGateway
-                              ? `Requires Hermes Agent gateway with ${option} configured`
+                            unavailable
+                              ? `${option} delivery is not configured in this runtime`
                               : undefined
                           }
-                          className="rounded-full border px-3 py-1.5 text-xs font-medium capitalize transition-colors"
+                          className="rounded-full border px-3 py-1.5 text-xs font-medium capitalize transition-colors disabled:cursor-not-allowed disabled:opacity-55"
                           style={{
                             background: isActive
                               ? 'var(--theme-accent)'
@@ -339,17 +323,23 @@ export function CreateJobDialog({
                               : 'var(--theme-border)',
                             color: isActive
                               ? '#fff'
-                              : needsGateway
+                              : unavailable
                                 ? 'var(--theme-muted)'
                                 : 'var(--theme-text)',
                           }}
                         >
                           {option}
-                          {needsGateway ? ' ⚡' : ''}
                         </button>
                       )
                     })}
                   </div>
+                  <p
+                    className="text-xs"
+                    style={{ color: 'var(--theme-muted)' }}
+                  >
+                    Only Local delivery is enabled in this runtime. Telegram
+                    and Discord need configuration before they can be selected.
+                  </p>
                 </div>
 
                 <div className="space-y-2">

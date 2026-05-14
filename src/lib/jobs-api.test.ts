@@ -6,6 +6,7 @@ import {
   getLatestJobOutputText,
   isFailedJobState,
   isTerminalJobState,
+  normalizeDeliver,
   normalizeJobState,
   normalizeJobsResponse,
 } from './jobs-api'
@@ -75,14 +76,50 @@ describe('job mutation payloads', () => {
         name: 'Daily summary',
         schedule: 'every 30m',
         prompt: 'summarize the latest notes',
-        deliver: ['local'],
+        deliver: 'local',
       }),
     ).toEqual({
       name: 'Daily summary',
       schedule: 'every 30m',
       prompt: 'summarize the latest notes',
       input: 'summarize the latest notes',
-      deliver: ['local'],
+      deliver: 'local',
     })
+  })
+
+  it('normalizes array delivery state to the first string target', () => {
+    expect(
+      buildJobMutationPayload({
+        name: 'Daily summary',
+        schedule: 'every 30m',
+        prompt: 'summarize the latest notes',
+        deliver: ['local'],
+      }),
+    ).toMatchObject({ deliver: 'local' })
+  })
+
+  it('falls back to local delivery and does not submit unsupported skills fields', () => {
+    expect(
+      buildJobMutationPayload({
+        name: 'Daily summary',
+        schedule: 'every 30m',
+        prompt: 'summarize the latest notes',
+        deliver: [],
+        skills: ['research'],
+        skillsInput: 'research',
+      }),
+    ).toEqual({
+      name: 'Daily summary',
+      schedule: 'every 30m',
+      prompt: 'summarize the latest notes',
+      input: 'summarize the latest notes',
+      deliver: 'local',
+    })
+  })
+
+  it('coerces delivery aliases into the backend string field', () => {
+    expect(normalizeDeliver(['telegram', 'local'])).toBe('telegram')
+    expect(normalizeDeliver(' discord ')).toBe('discord')
+    expect(normalizeDeliver(null)).toBe('local')
   })
 })

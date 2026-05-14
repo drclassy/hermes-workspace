@@ -16,6 +16,7 @@ const SCHEDULE_PRESETS = [
 ] as const
 
 const DELIVERY_OPTIONS = ['local', 'telegram', 'discord'] as const
+type DeliverTarget = (typeof DELIVERY_OPTIONS)[number]
 
 type EditJobDialogProps = {
   job: ClaudeJob | null
@@ -26,8 +27,7 @@ type EditJobDialogProps = {
     name: string
     schedule: string
     prompt: string
-    deliver?: Array<string>
-    skills?: Array<string>
+    deliver?: DeliverTarget
     repeat?: number
   }) => void | Promise<void>
 }
@@ -37,19 +37,16 @@ function readScheduleValue(job: ClaudeJob): string {
     return job.schedule_display.trim()
   }
   const schedule = job.schedule
-  if (schedule && typeof schedule === 'object') {
-    const record = schedule
-    const candidates = [
-      record.expression,
-      record.cron,
-      record.raw,
-      record.value,
-      record.schedule,
-    ]
-    for (const candidate of candidates) {
-      if (typeof candidate === 'string' && candidate.trim()) {
-        return candidate.trim()
-      }
+  const candidates = [
+    schedule.expression,
+    schedule.cron,
+    schedule.raw,
+    schedule.value,
+    schedule.schedule,
+  ]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim()) {
+      return candidate.trim()
     }
   }
   return ''
@@ -67,11 +64,12 @@ function getInitialState(job: ClaudeJob | null) {
     name: job?.name ?? '',
     schedule: job ? readScheduleValue(job) : 'every 30m',
     prompt: job?.prompt ?? '',
-    skillsInput: Array.isArray(job?.skills) ? job.skills.join(', ') : '',
     deliver:
       Array.isArray(job?.deliver) && job.deliver.length > 0
-        ? [...job.deliver]
-        : ['local'],
+        ? (job.deliver[0] as DeliverTarget)
+        : typeof job?.deliver === 'string' && job.deliver.trim()
+          ? (job.deliver.trim() as DeliverTarget)
+          : ('local' as DeliverTarget),
     repeatMode:
       remainingRepeats === null ? ('unlimited' as const) : ('limited' as const),
     repeatCount: remainingRepeats === null ? '1' : String(remainingRepeats),
@@ -111,33 +109,22 @@ export function EditJobDialog({
     }
   }, [job, open, onOpenChange])
 
-  function toggleDelivery(target: string) {
-    setForm((current) => {
-      const nextDeliver = current.deliver.includes(target)
-        ? current.deliver.filter((item) => item !== target)
-        : [...current.deliver, target]
-
-      return {
-        ...current,
-        deliver: nextDeliver,
-      }
-    })
+  function selectDelivery(target: DeliverTarget) {
+    if (target !== 'local') return
+    setForm((current) => ({
+      ...current,
+      deliver: target,
+    }))
   }
 
   function handleFormSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    const skills = form.skillsInput
-      .split(',')
-      .map((skill) => skill.trim())
-      .filter(Boolean)
-
     void onSubmit({
       name: form.name.trim(),
       schedule: form.schedule.trim(),
       prompt: form.prompt.trim(),
-      deliver: form.deliver.length > 0 ? form.deliver : undefined,
-      skills: skills.length > 0 ? Array.from(new Set(skills)) : undefined,
+      deliver: form.deliver,
       repeat:
         form.repeatMode === 'limited'
           ? Math.max(1, Number.parseInt(form.repeatCount, 10) || 1)
@@ -322,41 +309,43 @@ export function EditJobDialog({
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Skills</label>
                   <input
-                    value={form.skillsInput}
-                    onChange={(event) =>
-                      setForm((current) => ({
-                        ...current,
-                        skillsInput: event.target.value,
-                      }))
-                    }
-                    placeholder="research, writing, synthesis"
-                    className="w-full rounded-xl border px-3 py-2.5 text-sm focus:outline-none focus:ring-1"
+                    value=""
+                    disabled
+                    placeholder="Add skill instructions inside the prompt"
+                    className="w-full cursor-not-allowed rounded-xl border px-3 py-2.5 text-sm opacity-70 focus:outline-none focus:ring-1"
                     style={{
                       background: 'var(--theme-input)',
                       borderColor: 'var(--theme-border)',
                       color: 'var(--theme-text)',
                     }}
                   />
+                  <p
+                    className="text-xs"
+                    style={{ color: 'var(--theme-muted)' }}
+                  >
+                    Skills routing is not active for scheduled jobs yet. Add
+                    skill instructions inside the prompt for now.
+                  </p>
                 </div>
 
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Deliver to</label>
                   <div className="flex flex-wrap gap-2">
                     {DELIVERY_OPTIONS.map((option) => {
-                      const isActive = form.deliver.includes(option)
-                      const needsGateway =
-                        option === 'telegram' || option === 'discord'
+                      const isActive = form.deliver === option
+                      const unavailable = option !== 'local'
                       return (
                         <button
                           key={option}
                           type="button"
-                          onClick={() => toggleDelivery(option)}
+                          onClick={() => selectDelivery(option)}
+                          disabled={unavailable}
                           title={
-                            needsGateway
-                              ? `Requires Hermes Agent gateway with ${option} configured`
+                            unavailable
+                              ? `${option} delivery is not configured in this runtime`
                               : undefined
                           }
-                          className="rounded-full border px-3 py-1.5 text-xs font-medium capitalize transition-colors"
+                          className="rounded-full border px-3 py-1.5 text-xs font-medium capitalize transition-colors disabled:cursor-not-allowed disabled:opacity-55"
                           style={{
                             background: isActive
                               ? 'var(--theme-accent)'
@@ -366,7 +355,7 @@ export function EditJobDialog({
                               : 'var(--theme-border)',
                             color: isActive
                               ? '#fff'
-                              : needsGateway
+                              : unavailable
                                 ? 'var(--theme-muted)'
                                 : 'var(--theme-text)',
                           }}
@@ -376,6 +365,13 @@ export function EditJobDialog({
                       )
                     })}
                   </div>
+                  <p
+                    className="text-xs"
+                    style={{ color: 'var(--theme-muted)' }}
+                  >
+                    Only Local delivery is enabled in this runtime. Telegram
+                    and Discord need configuration before they can be selected.
+                  </p>
                 </div>
 
                 <div className="space-y-2">

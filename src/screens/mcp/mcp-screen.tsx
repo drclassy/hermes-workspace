@@ -37,6 +37,7 @@ export function McpScreen() {
   const query = useMcpServers({ tab: serverListTab, category, search })
   const servers = query.data?.servers ?? []
   const categories = query.data?.categories ?? ['All']
+  const mcpManagementAvailable = capabilityMode === 'native'
 
   const hubQuery = useMcpHub(tab === 'marketplace' ? search : '')
 
@@ -72,21 +73,29 @@ export function McpScreen() {
             <Button
               variant="outline"
               size="sm"
+              disabled={!mcpManagementAvailable}
+              title={
+                mcpManagementAvailable
+                  ? undefined
+                  : 'MCP management is unavailable in this runtime'
+              }
               onClick={() => {
+                if (!mcpManagementAvailable) return
                 setEditing(null)
                 setDialogOpen(true)
               }}
             >
-              Add Server
+              {mcpManagementAvailable ? 'Add Server' : 'Management unavailable'}
             </Button>
           </div>
-          {capabilityMode === 'fallback' ? (
+          {!mcpManagementAvailable ? (
             <div
               role="status"
               className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
             >
-              ⚠ Local fallback mode — using config.yaml. Test, Discover, and
-              Logs require the new hermes-agent /api/mcp endpoints.
+              MCP management is unavailable in this runtime. Extended Hermes
+              gateway MCP APIs are required before Add, Test, Discover, or
+              Delete can be used.
             </div>
           ) : null}
         </header>
@@ -161,7 +170,7 @@ export function McpScreen() {
               </div>
 
               {hubQuery.data?.warnings && hubQuery.data.warnings.length > 0 ? (
-                hubQuery.data.results && hubQuery.data.results.length > 0 ? (
+                hubQuery.data.results.length > 0 ? (
                   <p className="text-xs text-amber-700 dark:text-amber-300">
                     ⚠ One or more sources unavailable; showing local results.
                     <span className="ml-1 text-[11px] text-primary-500">

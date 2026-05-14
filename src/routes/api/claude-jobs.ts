@@ -17,6 +17,41 @@ function authHeaders(): Record<string, string> {
   return BEARER_TOKEN ? { Authorization: `Bearer ${BEARER_TOKEN}` } : {}
 }
 
+function normalizeDeliver(input: unknown): string {
+  if (typeof input === 'string') return input.trim() || 'local'
+
+  if (Array.isArray(input)) {
+    const first = input.filter(Boolean)[0]
+    return typeof first === 'string' && first.trim() ? first.trim() : 'local'
+  }
+
+  if (input == null) return 'local'
+
+  return String(input).trim() || 'local'
+}
+
+function normalizeCreateJobBody(body: string): string {
+  try {
+    const payload = JSON.parse(body) as unknown
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return body
+    }
+
+    const record = { ...(payload as Record<string, unknown>) }
+    record.deliver = normalizeDeliver(
+      record.deliver ?? record.delivery ?? record.channels,
+    )
+    delete record.delivery
+    delete record.channels
+    delete record.skills
+    delete record.skillsInput
+
+    return JSON.stringify(record)
+  } catch {
+    return body
+  }
+}
+
 /**
  * Normalise the jobs response so callers always receive `{ jobs: [...] }`.
  *
@@ -93,7 +128,7 @@ export const Route = createFileRoute('/api/claude-jobs')({
             { status: 503, headers: { 'Content-Type': 'application/json' } },
           )
         }
-        const body = await request.text()
+        const body = normalizeCreateJobBody(await request.text())
         const res = capabilities.dashboard.available
           ? await dashboardFetch('/api/cron/jobs', {
               method: 'POST',

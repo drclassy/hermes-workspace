@@ -7,7 +7,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
 } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -17,15 +16,17 @@ import {
   MessageMultiple01Icon,
   UserMultipleIcon,
 } from '@hugeicons/core-free-icons'
-import type { CrewMember } from '@/hooks/use-crew-status'
-import { getOnlineStatus, useCrewStatus } from '@/hooks/use-crew-status'
-import { toast } from '@/components/ui/toast'
 import { OperationalWorkerCard } from './operational-worker-card'
 import { Swarm2OrchestratorCard } from './swarm2-orchestrator-card'
 import { Swarm2Wires } from './swarm2-wires'
 import { Swarm2ActivityFeed } from './swarm2-activity-feed'
 import { Swarm2KanbanBoard } from './swarm2-kanban-board'
-import { Swarm2ReportsView, buildSwarm2InboxLanes, type Swarm2InboxItem } from './swarm2-reports-view'
+import { Swarm2ReportsView, buildSwarm2InboxLanes } from './swarm2-reports-view'
+import type { Swarm2InboxItem } from './swarm2-reports-view'
+import type { CSSProperties } from 'react'
+import type { CrewMember } from '@/hooks/use-crew-status'
+import { toast } from '@/components/ui/toast'
+import { getOnlineStatus, useCrewStatus } from '@/hooks/use-crew-status'
 import { RouterChat } from '@/components/swarm/router-chat'
 import { SwarmTerminal } from '@/components/swarm/swarm-terminal'
 import { WorkflowHelpModal } from '@/components/workflow-help-modal'
@@ -365,7 +366,7 @@ async function fetchRoster(): Promise<Array<SwarmRosterWorker>> {
   const res = await fetch('/api/swarm-roster')
   if (!res.ok) throw new Error(`Roster request failed: ${res.status}`)
   const data = (await res.json()) as SwarmRosterResponse
-  return Array.isArray(data.roster?.workers) ? data.roster!.workers! : []
+  return Array.isArray(data.roster?.workers) ? data.roster.workers : []
 }
 
 async function fetchMissions(): Promise<Array<SwarmMissionSummary>> {
@@ -507,7 +508,7 @@ function scrollNodeToTop(node: HTMLElement | null) {
 function withInstantScroll<T>(anchor: HTMLElement | null, fn: () => T): T {
   if (typeof window === 'undefined') return fn()
 
-  const targets: HTMLElement[] = []
+  const targets: Array<HTMLElement> = []
   if (document.documentElement instanceof HTMLElement) targets.push(document.documentElement)
   if (document.body instanceof HTMLElement) targets.push(document.body)
 
@@ -567,8 +568,8 @@ function scheduleScrollContextToTop(anchor: HTMLElement | null) {
   if (typeof window === 'undefined') return () => {}
 
   let cancelled = false
-  const timers: number[] = []
-  const frames: number[] = []
+  const timers: Array<number> = []
+  const frames: Array<number> = []
 
   const run = () => {
     if (cancelled) return
@@ -604,7 +605,7 @@ function progressForRuntime(runtime: RuntimeEntry | undefined): number {
   if (runtime.checkpointStatus === 'done' || runtime.checkpointStatus === 'handoff') return 100
   if (runtime.checkpointStatus === 'blocked' || runtime.checkpointStatus === 'needs_input') return 100
   if (!runtime.currentTask?.trim()) return 0
-  const text = `${runtime.phase ?? ''} ${runtime.currentTask ?? ''}`.toLowerCase()
+  const text = `${runtime.phase ?? ''} ${runtime.currentTask}`.toLowerCase()
   if (text.includes('review')) return 72
   if (text.includes('test') || text.includes('qa')) return 78
   if (text.includes('implement') || text.includes('build') || text.includes('patch')) return 64
@@ -1063,7 +1064,6 @@ export function Swarm2Screen() {
               variant: 'destructive',
             })
           }
-          // eslint-disable-next-line no-console
           console.error('[swarm2] start session failed:', res.status, text)
         }
       } catch (err) {
@@ -1095,7 +1095,6 @@ export function Swarm2Screen() {
         })
         if (!res.ok) {
           const text = await res.text().catch(() => '')
-          // eslint-disable-next-line no-console
           console.error('[swarm2] stop session failed:', res.status, text)
         }
       } finally {
@@ -1120,11 +1119,9 @@ export function Swarm2Screen() {
         })
         if (!res.ok) {
           const text = await res.text().catch(() => '')
-          // eslint-disable-next-line no-console
           console.error('[swarm2] tmux scroll failed:', res.status, text)
         }
       } catch (error) {
-        // eslint-disable-next-line no-console
         console.error('[swarm2] tmux scroll exception:', error)
       }
     },
@@ -1227,7 +1224,8 @@ export function Swarm2Screen() {
     ? members.find((member) => member.id === selectedId)
     : null
   const selectedLabel = selectedMember?.displayName || selectedId || 'none'
-  const tmuxAvailable = runtimeQuery.data?.tmuxAvailable ?? true
+  const tmuxAvailable = runtimeQuery.data?.tmuxAvailable ?? false
+  const swarmRuntimeUnavailable = !tmuxAvailable || members.length === 0
 
   // Runtime tab auto-mount priority:
   // 1. Wired room workers (explicit user pick)
@@ -1472,7 +1470,46 @@ export function Swarm2Screen() {
       setAddSwarmSaving(false)
     }
   }
-
+  if (swarmRuntimeUnavailable) {
+    return (
+      <div ref={topRef} className="min-h-full bg-surface text-primary-900" style={SWARM2_OPERATION_THEME}>
+        <div className="mx-auto flex min-h-full max-w-5xl flex-col justify-center px-4 py-16">
+          <section className="rounded-2xl border border-amber-300 bg-amber-50/90 p-6 shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-700">
+              Hermes Swarm
+            </p>
+            <h1 className="mt-3 text-2xl font-semibold text-primary-900">
+              Swarm runtime is not available in this environment.
+            </h1>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-primary-600">
+              Execution controls are disabled until Hermes reports available
+              workers and tmux runtime support. This prevents dispatch, run,
+              stop, or retry controls from acting like they are ready when the
+              backend cannot execute them.
+            </p>
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-amber-200 bg-white/70 px-4 py-3">
+                <p className="text-xs uppercase tracking-[0.14em] text-amber-700">
+                  Workers
+                </p>
+                <p className="mt-1 text-lg font-semibold text-primary-900">
+                  {members.length}
+                </p>
+              </div>
+              <div className="rounded-xl border border-amber-200 bg-white/70 px-4 py-3">
+                <p className="text-xs uppercase tracking-[0.14em] text-amber-700">
+                  tmux
+                </p>
+                <p className="mt-1 text-lg font-semibold text-primary-900">
+                  {tmuxAvailable ? 'available' : 'unavailable'}
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div ref={topRef} className="min-h-full bg-surface text-primary-900" style={SWARM2_OPERATION_THEME}>
